@@ -1,0 +1,326 @@
+{
+    "repository":  "cbb1255/usagetime",
+    "model":  "deepseek-v4-flash-0731",
+    "baselineTag":  "v0.1.0-beta.1",
+    "baselineSha":  "6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2",
+    "headSha":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+    "compareStatus":  "ahead",
+    "coverage":  {
+                     "commits":  "COMPLETE",
+                     "files":  "COMPLETE",
+                     "returnedCommits":  1,
+                     "totalCommits":  1,
+                     "returnedFiles":  18
+                 },
+    "liveBeforeParserFix":  {
+                                "status":  "FACTS_ONLY",
+                                "trace":  [
+                                              {
+                                                  "tool":  "readReadme",
+                                                  "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                  "outcome":  "OK",
+                                                  "evidenceId":  "E3"
+                                              },
+                                              {
+                                                  "tool":  "readReleaseNotes",
+                                                  "ref":  "v0.1.0-beta.1",
+                                                  "outcome":  "OK",
+                                                  "evidenceId":  "E4"
+                                              },
+                                              {
+                                                  "tool":  "readReadme",
+                                                  "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                  "outcome":  "OK",
+                                                  "evidenceId":  "E3"
+                                              },
+                                              {
+                                                  "tool":  "readReleaseNotes",
+                                                  "ref":  "v0.1.0-beta.1",
+                                                  "outcome":  "OK",
+                                                  "evidenceId":  "E4"
+                                              }
+                                          ],
+                                "evidence":  [
+                                                 {
+                                                     "id":  "E1",
+                                                     "type":  "COMPARE",
+                                                     "url":  "https://github.com/cbb1255/usagetime/compare/6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2...598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                     "ref":  "6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2...598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+                                                 },
+                                                 {
+                                                     "id":  "E2",
+                                                     "type":  "TARGET_COMMIT",
+                                                     "url":  "https://github.com/cbb1255/usagetime/commit/598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                     "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+                                                 },
+                                                 {
+                                                     "id":  "E3",
+                                                     "type":  "README",
+                                                     "url":  "https://github.com/cbb1255/usagetime/blob/598b5bca5ef446fd2b0e72424190ab95fbf1bec1/README.md",
+                                                     "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+                                                 },
+                                                 {
+                                                     "id":  "E4",
+                                                     "type":  "RELEASE_NOTES",
+                                                     "url":  "https://github.com/cbb1255/usagetime/releases/tag/v0.1.0-beta.1",
+                                                     "ref":  "v0.1.0-beta.1"
+                                                 }
+                                             ]
+                            },
+    "finalValidatorReplay":  {
+                                 "status":  "VALIDATED",
+                                 "evidenceKind":  "Pinned GitHub API responses",
+                                 "trace":  [
+                                               {
+                                                   "tool":  "readReadme",
+                                                   "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                   "outcome":  "OK",
+                                                   "evidenceId":  "E3"
+                                               },
+                                               {
+                                                   "tool":  "readReleaseNotes",
+                                                   "ref":  "v0.1.0-beta.1",
+                                                   "outcome":  "OK",
+                                                   "evidenceId":  "E4"
+                                               }
+                                           ],
+                                 "confirmedChanges":  [
+                                                          {
+                                                              "text":  "新增“小马盯盯”桌面小组件，可在设置中开启并展示今日累计时长与前四应用图标与时长",
+                                                              "evidenceIds":  [
+                                                                                  "E1",
+                                                                                  "E3"
+                                                                              ]
+                                                          },
+                                                          {
+                                                              "text":  "新增桌面宿主与小组件相关源码文件及对应测试",
+                                                              "evidenceIds":  [
+                                                                                  "E1",
+                                                                                  "E2"
+                                                                              ]
+                                                          },
+                                                          {
+                                                              "text":  "小组件复用现有监控与统计，不创建第二个计时器",
+                                                              "evidenceIds":  [
+                                                                                  "E3"
+                                                                              ]
+                                                          },
+                                                          {
+                                                              "text":  "小组件仅支持 Windows 桌面环境，其它环境未全面实机覆盖",
+                                                              "evidenceIds":  [
+                                                                                  "E3"
+                                                                              ]
+                                                          },
+                                                          {
+                                                              "text":  "新增桌面小组件验证记录文档与预览图",
+                                                              "evidenceIds":  [
+                                                                                  "E1",
+                                                                                  "E3"
+                                                                              ]
+                                                          }
+                                                      ],
+                                 "unknowns":  [
+                                                  {
+                                                      "text":  "当前源码的小组件功能未体现在既有 v0.1.0-beta.1 发布包中，需自行构建或从源码运行验证"
+                                                  }
+                                              ],
+                                 "evidence":  [
+                                                  {
+                                                      "id":  "E1",
+                                                      "type":  "COMPARE",
+                                                      "url":  "https://github.com/cbb1255/usagetime/compare/6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2...598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                      "ref":  "6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2...598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+                                                  },
+                                                  {
+                                                      "id":  "E2",
+                                                      "type":  "TARGET_COMMIT",
+                                                      "url":  "https://github.com/cbb1255/usagetime/commit/598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                                                      "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+                                                  },
+                                                  {
+                                                      "id":  "E3",
+                                                      "type":  "README",
+                                                      "url":  "https://github.com/cbb1255/usagetime/blob/598b5bca5ef446fd2b0e72424190ab95fbf1bec1/README.md",
+                                                      "ref":  "598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+                                                  },
+                                                  {
+                                                      "id":  "E4",
+                                                      "type":  "RELEASE_NOTES",
+                                                      "url":  "https://github.com/cbb1255/usagetime/releases/tag/v0.1.0-beta.1",
+                                                      "ref":  "v0.1.0-beta.1"
+                                                  }
+                                              ]
+                             },
+    "fullApiReplay": {
+        "status": "COMPLETED",
+        "evidenceKind": "Pinned GitHub API responses",
+        "trace": [
+            {
+                "tool": "readReadme",
+                "ref": "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                "outcome": "OK",
+                "evidenceId": "E3"
+            },
+            {
+                "tool": "readReleaseNotes",
+                "ref": "v0.1.0-beta.1",
+                "outcome": "OK",
+                "evidenceId": "E4"
+            },
+            {
+                "tool": "readReadme",
+                "ref": "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                "outcome": "OK",
+                "evidenceId": "E3"
+            },
+            {
+                "tool": "readReleaseNotes",
+                "ref": "v0.1.0-beta.1",
+                "outcome": "OK",
+                "evidenceId": "E4"
+            }
+        ],
+        "confirmedCount": 5,
+        "verifiedClaim": {
+            "text": "新增“小马盯盯”桌面小组件，显示今日累计时长与前四应用图标和时长。",
+            "evidenceIds": [
+                "E1",
+                "E3"
+            ]
+        },
+        "historyReadBack": true,
+        "todoReadBack": true
+    },
+    "liveAfterParserFix": {
+        "status": "COMPLETED",
+        "runId": 8,
+        "startedAt": "2026-12-23T05:07:14.984889Z",
+        "model": "deepseek-v4-flash-0731",
+        "evidenceKind": "Live GitHub API responses",
+        "trace": [
+            {
+                "tool": "readReadme",
+                "ref": "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                "outcome": "OK",
+                "evidenceId": "E3"
+            },
+            {
+                "tool": "readReleaseNotes",
+                "ref": "v0.1.0-beta.1",
+                "outcome": "OK",
+                "evidenceId": "E4"
+            },
+            {
+                "tool": "readReadme",
+                "ref": "598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                "outcome": "OK",
+                "evidenceId": "E3"
+            },
+            {
+                "tool": "readReleaseNotes",
+                "ref": "v0.1.0-beta.1",
+                "outcome": "OK",
+                "evidenceId": "E4"
+            }
+        ],
+        "confirmedChanges": [
+            {
+                "text": "GitHub 显示目标提交领先基线 1 条提交。",
+                "evidenceIds": [
+                    "E1"
+                ]
+            },
+            {
+                "text": "新增“小马盯盯”桌面小组件，展示今日累计时长与前四应用图标、时长及进度条",
+                "evidenceIds": [
+                    "E1",
+                    "E3"
+                ]
+            },
+            {
+                "text": "小组件复用本体监控器与统计数据，不创建第二个计时器，支持拖动定位并保存开关与位置",
+                "evidenceIds": [
+                    "E3"
+                ]
+            },
+            {
+                "text": "新增桌面挂载与壁纸处理相关源码与测试文件",
+                "evidenceIds": [
+                    "E1",
+                    "E3"
+                ]
+            },
+            {
+                "text": "README 明确当前源码版小组件功能未包含在已有 v0.1.0-beta.1 下载包中",
+                "evidenceIds": [
+                    "E3",
+                    "E4"
+                ]
+            }
+        ],
+        "unknowns": [
+            {
+                "text": "实际下载包的内容和运行测试结果需要单独确认。"
+            },
+            {
+                "text": "目标提交相对基线仅领先一条提交，但该提交的功能范围与发布说明 v0.1.0-beta.1 的差异需以实际构建产物为准"
+            },
+            {
+                "text": "小组件的实机兼容性（多屏 DPI、动态壁纸、不同 Explorer 环境）尚未全面验证"
+            }
+        ],
+        "suggestions": [
+            {
+                "id": "s1",
+                "text": "建议核对目标源码构建产物是否包含小组件，以区别于已发布的 v0.1.0-beta.1 下载包",
+                "evidenceIds": [
+                    "E3",
+                    "E4"
+                ]
+            },
+            {
+                "id": "s2",
+                "text": "建议复核本分支相对上游的历史差异，确认小组件之外是否有其他未声明改动",
+                "evidenceIds": [
+                    "E1"
+                ]
+            }
+        ],
+        "evidence": [
+            {
+                "id": "E1",
+                "type": "COMPARE",
+                "url": "https://github.com/cbb1255/usagetime/compare/6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2...598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                "ref": "6813d7f5fb9723d6f9d2afeb232e89b00d07a8e2...598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+            },
+            {
+                "id": "E2",
+                "type": "TARGET_COMMIT",
+                "url": "https://github.com/cbb1255/usagetime/commit/598b5bca5ef446fd2b0e72424190ab95fbf1bec1",
+                "ref": "598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+            },
+            {
+                "id": "E3",
+                "type": "README",
+                "url": "https://github.com/cbb1255/usagetime/blob/598b5bca5ef446fd2b0e72424190ab95fbf1bec1/README.md",
+                "ref": "598b5bca5ef446fd2b0e72424190ab95fbf1bec1"
+            },
+            {
+                "id": "E4",
+                "type": "RELEASE_NOTES",
+                "url": "https://github.com/cbb1255/usagetime/releases/tag/v0.1.0-beta.1",
+                "ref": "v0.1.0-beta.1"
+            }
+        ],
+        "verifiedClaim": {
+            "text": "新增“小马盯盯”桌面小组件，展示今日累计时长与前四应用图标、时长及进度条",
+            "evidenceIds": [
+                "E1",
+                "E3"
+            ]
+        },
+        "readmeExcerpt": "- “小马盯盯”桌面小组件：今日累计时长、今日前四应用的 2×2 图标与时长、蓝色进度条。",
+        "historyReadBack": true,
+        "todoReadBack": true
+    }
+}

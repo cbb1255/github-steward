@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="查看公开 GitHub 仓库的发布差异、证据和待办">
+  <title>GitHub 项目管家</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="6" x2="6" y1="3" y2="15"></line>
+            <circle cx="18" cy="6" r="3"></circle>
+            <circle cx="6" cy="18" r="3"></circle>
+            <path d="M18 9a9 9 0 0 1-9 9"></path>
+          </svg>
+        </span>
+        <span>GitHub 项目管家</span>
+      </div>
+    </div>
+  </header>
+  <main class="frame">
+    <header class="intro">
+      <h1>发布检查</h1>
+      <p>对照上一次发布与默认分支，核对变更、证据和发布前待办。</p>
+    </header>
+    <div class="workspace">
+      <aside class="panel sidebar" aria-labelledby="repositories-title">
+        <h2 id="repositories-title">仓库</h2>
+        <form id="register-form">
+          <label for="repository-input">仓库地址</label>
+          <input id="repository-input" name="input" placeholder="owner/repo" maxlength="512" autocomplete="off" required>
+          <button id="register-button" class="button primary full" type="submit">添加仓库</button>
+          <p id="register-message" class="feedback" role="status" hidden></p>
+        </form>
+        <ul id="repository-list" class="repository-list" aria-label="已登记仓库"></ul>
+        <p id="repository-empty" class="small muted" hidden>还没有登记的仓库。</p>
+      </aside>
+
+      <div class="content">
+        <section id="empty-workspace" class="panel empty-workspace" aria-labelledby="empty-title">
+          <span class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"></path>
+              <path d="M8 7h8M8 11h5"></path>
+            </svg>
+          </span>
+          <h2 id="empty-title">选择一个仓库</h2>
+          <p>添加公开仓库后，可选定发布基线并生成检查报告。</p>
+        </section>
+
+        <section id="repository-workspace" hidden aria-labelledby="current-repository">
+          <div class="panel repo-panel">
+            <div class="repo-heading">
+              <div>
+                <h2 id="current-repository"></h2>
+                <p id="current-branch" class="small muted"></p>
+              </div>
+              <button id="refresh-releases" type="button" class="button secondary">刷新发布</button>
+            </div>
+            <form id="analysis-form" class="analysis-form">
+              <div class="grow">
+                <label for="baseline">发布基线</label>
+                <select id="baseline" name="baselineTag" disabled></select>
+              </div>
+              <button id="analysis-button" type="submit" class="button primary" disabled>生成报告</button>
+            </form>
+            <p id="analysis-message" class="feedback" role="status" hidden></p>
+          </div>
+
+          <div class="panel history-panel">
+            <h2 id="history-title">历史报告</h2>
+            <p id="history-message" class="small muted" role="status" hidden></p>
+            <ul id="history-list" class="history-list" aria-labelledby="history-title"></ul>
+          </div>
+
+          <article id="report-panel" class="panel report-panel" aria-labelledby="report-title" hidden>
+            <header class="report-header">
+              <div>
+                <h2 id="report-title">发布检查报告</h2>
+                <p id="report-date" class="small muted"></p>
+              </div>
+              <span id="report-status" class="badge"></span>
+            </header>
+            <dl id="report-facts" class="fact-grid"></dl>
+            <p id="report-message" class="feedback" role="status" hidden></p>
+
+            <div id="report-sections">
+              <section class="report-section" aria-labelledby="changes-title">
+                <h3 id="changes-title">已确认变化</h3>
+                <ul id="confirmed-changes" class="report-list"></ul>
+              </section>
+              <section class="report-section" aria-labelledby="unknowns-title">
+                <h3 id="unknowns-title">待确认事项</h3>
+                <ul id="unknowns" class="report-list bulleted"></ul>
+              </section>
+              <section class="report-section" aria-labelledby="todos-title">
+                <div class="section-header">
+                  <h3 id="todos-title">建议待办</h3>
+                  <button id="save-todos" class="button secondary" type="button" disabled>保存所选待办</button>
+                </div>
+                <div id="suggestions"></div>
+                <p id="todo-message" class="feedback" role="status" hidden></p>
+              </section>
+              <section class="report-section" aria-labelledby="evidence-title">
+                <h3 id="evidence-title">证据</h3>
+                <ul id="evidence-list" class="evidence-list"></ul>
+              </section>
+            </div>
+          </article>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
