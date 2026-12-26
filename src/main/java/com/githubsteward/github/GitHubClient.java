@@ -15,6 +15,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -37,11 +39,19 @@ public class GitHubClient {
 
     private final RestClient rest;
 
-    public GitHubClient() {
-        this(productionBuilder());
+    @Autowired
+    public GitHubClient(@Value("${steward.github.token:${GITHUB_READ_TOKEN:}}") String token) {
+        this(productionBuilder(), token);
     }
 
     GitHubClient(RestClient.Builder builder) {
+        this(builder, "");
+    }
+
+    GitHubClient(RestClient.Builder builder, String token) {
+        if (!token.isBlank()) {
+            builder.defaultHeaders(headers -> headers.setBearerAuth(token.strip()));
+        }
         rest = builder.defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github+json")
                 .defaultHeader(HttpHeaders.USER_AGENT, "github-steward-v1")
                 .build();
@@ -127,15 +137,22 @@ public class GitHubClient {
         var files = files(details.get("files"));
         addCommits(repo, details, commits);
         var current = first;
-        boolean next = hasNext(current.getHeaders(), identity, 2);
-        for (int number = 2; next && number <= COMPARISON_PAGE_LIMIT; number++) {
-            current = get(page(repo, path, Map.of(), number));
-            addCommits(repo, current.getBody(), commits);
-            next = hasNext(current.getHeaders(), identity, number + 1);
+        boolean next = true;
+        String interruptedReason = null;
+        try {
+            next = hasNext(current.getHeaders(), identity, 2);
+            for (int number = 2; next && number <= COMPARISON_PAGE_LIMIT; number++) {
+                current = get(page(repo, path, Map.of(), number));
+                addCommits(repo, current.getBody(), commits);
+                next = hasNext(current.getHeaders(), identity, number + 1);
+            }
+        } catch (GitHubException error) {
+            if (error.httpStatus() != 429) throw error;
+            interruptedReason = error.getMessage();
         }
         String url = publicUrl(repo).path(path).build().toUriString();
         return new GitHubComparison(status, count(details, "ahead_by"), count(details, "behind_by"),
-                count(details, "total_commits"), List.copyOf(commits), files, !next, url);
+                count(details, "total_commits"), List.copyOf(commits), files, !next, url, interruptedReason);
     }
 
     public Optional<ReadmeDocument> readReadme(RepositoryCoordinates repo, String headSha) {
@@ -170,12 +187,106 @@ public class GitHubClient {
         }
     }
 
+    public ReadmeDocument readSource(RepositoryCoordinates repo, String headSha, String path) {
+        requireSha(headSha);
+        var api = apiUrl(repo, "/contents");
+        var parameters = new java.util.HashMap<String, String>();
+        parameters.put("owner", repo.owner());
+        parameters.put("repo", repo.repo());
+        var link = publicUrl(repo).pathSegment("blob", headSha);
+        for (String segment : path.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                throw invalidResponse();
+            }
+            String key = "p" + parameters.size();
+            parameters.put(key, segment);
+            api.pathSegment("{" + key + "}");
+            link.pathSegment(segment);
+        }
+        var uri = api.queryParam("ref", headSha).encode().buildAndExpand(parameters).toUri();
+        var file = get(uri).getBody();
+        if (!"file".equals(file.path("type").asText()) || !"base64".equals(file.path("encoding").asText())
+                || !path.equals(file.path("path").asText()) || !file.path("content").isTextual()) {
+            throw invalidResponse();
+        }
+        try {
+            byte[] bytes = Base64.getDecoder().decode(file.get("content").asText().replace("\n", "").replace("\r", ""));
+            var text = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+            if (text.indexOf('\0') >= 0) throw invalidResponse();
+            return new ReadmeDocument(text, link.build().encode().toUriString());
+        } catch (IllegalArgumentException | java.nio.charset.CharacterCodingException error) {
+            throw invalidResponse();
+        }
+    }
+
+    public ReadmeDocument readCommit(RepositoryCoordinates repo, String commit) {
+        requireSha(commit);
+        var detail = get(endpoint(repo, "/commits/" + commit, Map.of())).getBody();
+        if (!commit.equals(sha(detail)) || !detail.path("commit").path("message").isTextual()) throw invalidResponse();
+        var stats = detail.path("stats");
+        String text = detail.path("commit").get("message").asText() + "\n+" + count(stats, "additions")
+                + " / -" + count(stats, "deletions");
+        return new ReadmeDocument(text, publicUrl(repo).pathSegment("commit", commit).build().toUriString());
+    }
+
+    public List<ReadmeDocument> readPullRequests(RepositoryCoordinates repo, String commit) {
+        requireSha(commit);
+        var result = new ArrayList<ReadmeDocument>();
+        for (var pr : array(get(endpoint(repo, "/commits/" + commit + "/pulls", Map.of())).getBody())) {
+            int number = count(pr, "number");
+            if (number < 1) throw invalidResponse();
+            result.add(discussion(repo, pr, "pull", number));
+            if (result.size() == 5) break;
+        }
+        return List.copyOf(result);
+    }
+
+    public ReadmeDocument readIssue(RepositoryCoordinates repo, int number) {
+        if (number < 1) throw new IllegalArgumentException("需要有效的问题编号");
+        var issue = get(endpoint(repo, "/issues/" + number, Map.of())).getBody();
+        if (number != count(issue, "number") || issue.hasNonNull("pull_request")) throw invalidResponse();
+        return discussion(repo, issue, "issues", number);
+    }
+
+    private ReadmeDocument discussion(RepositoryCoordinates repo, JsonNode item, String type, int number) {
+        String body = optionalText(item, "body");
+        String title = "#" + number + " " + requiredText(item, "title") + " (" + requiredText(item, "state") + ")";
+        return new ReadmeDocument(body == null ? title : title + "\n" + body,
+                publicUrl(repo).pathSegment(type, Integer.toString(number)).build().toUriString());
+    }
+
+    public List<WorkflowRun> readActions(RepositoryCoordinates repo, String commit) {
+        requireSha(commit);
+        var uri = apiUrl(repo, "/actions/runs").queryParam("head_sha", commit).queryParam("per_page", 10)
+                .buildAndExpand(repo.owner(), repo.repo()).encode().toUri();
+        var runs = new ArrayList<WorkflowRun>();
+        for (var run : array(get(uri).getBody().path("workflow_runs"))) {
+            if (!commit.equals(requiredText(run, "head_sha")) || !run.path("id").isIntegralNumber()
+                    || !run.path("id").canConvertToLong() || run.path("id").asLong() <= 0) throw invalidResponse();
+            String status = requiredText(run, "status");
+            String conclusion = optionalText(run, "conclusion");
+            String url = publicUrl(repo).pathSegment("actions", "runs", run.path("id").asText()).build().toUriString();
+            runs.add(new WorkflowRun(requiredText(run, "name"), status, conclusion, url));
+        }
+        return List.copyOf(runs);
+    }
+
+    public record WorkflowRun(String name, String status, String conclusion, String url) {
+    }
+
+    private void requireSha(String sha) {
+        if (!SHA.matcher(sha).matches()) throw new IllegalArgumentException("读取证据需要固定提交 SHA");
+    }
+
     private ResponseEntity<JsonNode> get(URI uri) {
         if (Thread.currentThread().isInterrupted()) {
             throw new GitHubException("GITHUB_TIMEOUT", 504, "GitHub 读取已超时");
         }
         try {
-            var result = rest.get().uri(uri).retrieve().toEntity(JsonNode.class);
+            var result = rest.get().uri(uri).retrieve()
+                    .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
+                        throw new GitHubException("GITHUB_REPOSITORY_MOVED", 409, "仓库地址已变化，请核对新地址后重新登记");
+                    }).toEntity(JsonNode.class);
             if (!result.getStatusCode().is2xxSuccessful() || result.getBody() == null) {
                 throw invalidResponse();
             }
@@ -198,12 +309,20 @@ public class GitHubClient {
         String retryAfter = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
         String remaining = headers == null ? null : headers.getFirst("X-RateLimit-Remaining");
         if (status == 429 || (status == 403 && ("0".equals(remaining) || retryAfter != null))) {
-            return new GitHubException("GITHUB_RATE_LIMITED", 429, "GitHub 达到速率限制，请稍后重试",
-                    seconds(retryAfter));
+            Integer wait = seconds(retryAfter);
+            String reset = headers == null ? null : headers.getFirst("X-RateLimit-Reset");
+            if (wait == null && reset != null && reset.matches("[0-9]{1,11}")) {
+                long delay = Long.parseLong(reset) - Instant.now().getEpochSecond();
+                if (delay > 0 && delay <= Integer.MAX_VALUE) wait = (int) delay;
+            }
+            String message = wait == null ? "GitHub 达到速率限制，请稍后重试"
+                    : "GitHub 达到速率限制，请在 " + wait + " 秒后重试";
+            return new GitHubException("GITHUB_RATE_LIMITED", 429, message, wait);
         }
         return switch (status) {
             case 403, 401 -> new GitHubException("GITHUB_FORBIDDEN", 403, "GitHub 拒绝读取该资源");
             case 404 -> new GitHubException("GITHUB_NOT_FOUND", 404, "GitHub 资源不存在或不可访问");
+            case 409 -> new GitHubException("GITHUB_EMPTY_REPOSITORY", 409, "该仓库暂无可比较的提交，请先推送提交");
             case 408, 504 -> new GitHubException("GITHUB_TIMEOUT", 504, "GitHub 响应超时");
             default -> new GitHubException("GITHUB_UPSTREAM", 502, "GitHub 返回上游错误");
         };
@@ -309,7 +428,9 @@ public class GitHubClient {
         for (JsonNode commit : array(details.path("commits"))) {
             String sha = sha(commit);
             String url = publicUrl(repo).pathSegment("commit", sha).build().toUriString();
-            commits.add(new GitHubCommit(sha, requiredText(commit.path("commit"), "message"), url));
+            JsonNode message = commit.path("commit").path("message");
+            if (!message.isTextual()) throw invalidResponse();
+            commits.add(new GitHubCommit(sha, message.asText(), url));
         }
     }
 
@@ -319,8 +440,11 @@ public class GitHubClient {
         }
         var result = new ArrayList<GitHubChangedFile>();
         for (JsonNode file : array(files)) {
+            String patch = optionalText(file, "patch");
+            boolean truncated = patch != null && patch.length() > 6_000;
+            if (truncated) patch = patch.substring(0, Character.isHighSurrogate(patch.charAt(5999)) ? 5999 : 6000);
             result.add(new GitHubChangedFile(requiredText(file, "filename"), requiredText(file, "status"),
-                    count(file, "additions"), count(file, "deletions")));
+                    count(file, "additions"), count(file, "deletions"), patch, truncated));
         }
         return List.copyOf(result);
     }

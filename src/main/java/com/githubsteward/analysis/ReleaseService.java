@@ -28,7 +28,7 @@ public class ReleaseService {
         return new ReleaseOptions(releases, releases.isEmpty() ? null : releases.getFirst().tag());
     }
 
-    List<GitHubRelease> published(RepositoryCoordinates repository) {
+    public List<GitHubRelease> published(RepositoryCoordinates repository) {
         return client.listReleases(repository).stream()
                 .filter(release -> !release.draft() && release.publishedAt() != null)
                 .sorted(Comparator.comparing(GitHubRelease::publishedAt).reversed()

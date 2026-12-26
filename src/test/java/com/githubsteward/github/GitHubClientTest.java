@@ -151,6 +151,85 @@ class GitHubClientTest {
         server.verify();
     }
 
+    @Test
+    void acceptsEmptyTitlesButRequiresCommitMetadata() {
+        String compare = REPO + "/compare/" + BASE + "..." + HEAD + "?per_page=100&page=1";
+        for (String message : List.of("\"normal\"", "\"\"", "\"   \"", "null")) {
+            server.expect(requestTo(compare)).andRespond(withSuccess("""
+                    {"status":"ahead","ahead_by":1,"behind_by":0,"total_commits":1,
+                     "commits":[{"sha":"%s","commit":{"message":%s}}],"files":[]}
+                    """.formatted(HEAD, message), MediaType.APPLICATION_JSON));
+        }
+        for (String expected : List.of("normal", "", "   ")) {
+            assertThat(client.compareCommits(COORDINATES, BASE, HEAD).commits().getFirst().message()).isEqualTo(expected);
+        }
+        assertCode("GITHUB_INVALID_RESPONSE", () -> client.compareCommits(COORDINATES, BASE, HEAD));
+        server.verify();
+    }
+
+    @Test
+    void explainsEmptyAndMovedRepositories() {
+        server.expect(requestTo(REPO + "/commits/main")).andRespond(withStatus(HttpStatus.CONFLICT));
+        server.expect(requestTo(REPO)).andRespond(withStatus(HttpStatus.MOVED_PERMANENTLY));
+        assertCode("GITHUB_EMPTY_REPOSITORY", () -> client.resolveCommit(COORDINATES, "main"));
+        assertCode("GITHUB_REPOSITORY_MOVED", () -> client.getRepository(COORDINATES));
+        server.verify();
+    }
+
+    @Test
+    void authorizedReadsKeepFirstComparisonPageWhenRateLimited() {
+        var builder = RestClient.builder();
+        var mock = MockRestServiceServer.bindTo(builder).build();
+        var authorized = new GitHubClient(builder, "test-token");
+        String comparison = REPO + "/compare/" + BASE + "..." + HEAD;
+        mock.expect(requestTo(comparison + "?per_page=100&page=1")).andExpect(header("Authorization", "Bearer test-token"))
+                .andRespond(withSuccess("""
+                    {"status":"ahead","ahead_by":2,"behind_by":0,"total_commits":2,
+                     "commits":[{"sha":"%s","commit":{"message":"first"}}],
+                     "files":[{"filename":"Test.java","status":"added","patch":"+example","additions":1,"deletions":0}]}
+                    """.formatted(HEAD), MediaType.APPLICATION_JSON)
+                        .header("Link", "<" + comparison + "?per_page=100&page=2>; rel=\"next\""));
+        mock.expect(requestTo(comparison + "?per_page=100&page=2"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "63"));
+        var result = authorized.compareCommits(COORDINATES, BASE, HEAD);
+        assertThat(result.commitsComplete()).isFalse();
+        assertThat(result.interruptedReason()).contains("63");
+        assertThat(result.commits()).hasSize(1);
+        assertThat(result.files().getFirst().patch()).isEqualTo("+example");
+        mock.verify();
+    }
+
+    @Test
+    void codeDiscussionAndWorkflowReadsStayPinnedToTheRepository() {
+        server.expect(requestTo(REPO + "/contents/src/Test%20file.java?ref=" + HEAD)).andRespond(withSuccess("""
+                {"type":"file","path":"src/Test file.java","encoding":"base64","content":"YWJj"}
+                """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(REPO + "/commits/" + HEAD)).andRespond(withSuccess("""
+                {"sha":"%s","commit":{"message":"fix #45"},"stats":{"additions":2,"deletions":1}}
+                """.formatted(HEAD), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(REPO + "/commits/" + HEAD + "/pulls")).andRespond(withSuccess("""
+                [{"number":51,"title":"PR","state":"closed","body":"fix #45"}]
+                """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(REPO + "/issues/45")).andRespond(withSuccess("""
+                {"number":45,"title":"Issue","state":"open"}
+                """, MediaType.APPLICATION_JSON));
+        String actions = REPO + "/actions/runs?head_sha=" + HEAD + "&per_page=10";
+        for (String sha : List.of(HEAD, BASE)) {
+            server.expect(requestTo(actions)).andRespond(withSuccess("""
+                    {"workflow_runs":[{"id":992,"name":"test","status":"completed","conclusion":"success","head_sha":"%s"}]}
+                    """.formatted(sha), MediaType.APPLICATION_JSON));
+        }
+        var file = client.readSource(COORDINATES, HEAD, "src/Test file.java");
+        assertThat(file.text()).isEqualTo("abc");
+        assertThat(file.url()).endsWith("/blob/" + HEAD + "/src/Test%20file.java");
+        assertThat(client.readCommit(COORDINATES, HEAD).text()).contains("fix #45", "+2 / -1");
+        assertThat(client.readPullRequests(COORDINATES, HEAD).getFirst().url()).endsWith("/pull/51");
+        assertThat(client.readIssue(COORDINATES, 45).url()).endsWith("/issues/45");
+        assertThat(client.readActions(COORDINATES, HEAD).getFirst().conclusion()).isEqualTo("success");
+        assertCode("GITHUB_INVALID_RESPONSE", () -> client.readActions(COORDINATES, HEAD));
+        server.verify();
+    }
+
     private void expectReleasePage(int page, String tag, String next) {
         var response = withSuccess("""
                 [{"tag_name":"%s","draft":false,"prerelease":false,

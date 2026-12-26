@@ -46,26 +46,28 @@ class MysqlWorkflowIT {
         long repositoryId;
         long runId;
         try (var first = open()) {
-            assertThat(first.getBean(Flyway.class).info().applied()).hasSize(1);
+            assertThat(first.getBean(Flyway.class).info().applied()).hasSize(3);
             var repositories = first.getBean(RepositoryService.class);
             repositoryId = repositories.register("fixture/mysql").getId();
             assertThat(repositories.register("https://github.com/fixture/mysql").getId()).isEqualTo(repositoryId);
             var run = first.getBean(ReleaseAnalysisService.class).generateReport(repositoryId, null);
             assertThat(run.httpStatus()).isEqualTo(200);
             assertThat(run.detail().headSha()).isEqualTo(HEAD);
-            assertThat(run.detail().report().suggestions()).hasSize(2);
+            assertThat(run.detail().report().suggestions()).singleElement().satisfies(item ->
+                    assertThat(item.text()).contains("基线与目标"));
             runId = run.detail().id();
 
             var todos = first.getBean(TodoService.class);
             assertThat(todos.list(runId)).isEmpty();
             assertThat(saveConcurrently(todos, runId)).hasSize(6).containsOnly(todos.list(runId).getFirst().getId());
             assertThat(todos.list(runId)).hasSize(1);
-            assertThatThrownBy(() -> todos.saveSelected(runId, List.of("s2", "unknown")))
+            todos.changeStatus(runId, todos.list(runId).getFirst().getId(), "DONE");
+            assertThatThrownBy(() -> todos.saveSelected(runId, List.of("s1", "unknown")))
                     .isInstanceOf(ApiException.class);
             assertThat(todos.list(runId)).hasSize(1);
         }
         try (var second = open()) {
-            assertThat(second.getBean(Flyway.class).info().applied()).hasSize(1);
+            assertThat(second.getBean(Flyway.class).info().applied()).hasSize(3);
             var history = second.getBean(AnalysisHistoryService.class);
             assertThat(history.list(repositoryId)).anyMatch(run -> run.id() == runId && HEAD.equals(run.headSha()));
             var detail = history.get(runId);
@@ -75,6 +77,7 @@ class MysqlWorkflowIT {
             assertThat(second.getBean(TodoService.class).list(runId)).singleElement().satisfies(todo -> {
                 assertThat(todo.getSuggestionId()).isEqualTo("s1");
                 assertThat(todo.getText()).contains("核对");
+                assertThat(todo.getStatus()).isEqualTo("DONE");
             });
             verifyNoInteractions(second.getBean(GitHubClient.class));
         }

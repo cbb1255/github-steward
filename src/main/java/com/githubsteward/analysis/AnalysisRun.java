@@ -21,6 +21,8 @@ public class AnalysisRun {
     private long repositoryId;
     private String defaultBranch;
     private String baseTag;
+    private String targetTag;
+    private String modelConfig;
     private String baseSha;
     private String headSha;
     @Enumerated(EnumType.STRING)
@@ -40,10 +42,12 @@ public class AnalysisRun {
     }
 
     AnalysisRun(long repositoryId, AnalysisFacts facts, Status status, String factsJson, String reportJson,
-                String errorCode, String errorMessage) {
+                String errorCode, String errorMessage, String targetTag, String modelConfig) {
         this.repositoryId = repositoryId;
         this.defaultBranch = facts.defaultBranch();
         this.baseTag = facts.baseTag();
+        this.targetTag = targetTag;
+        this.modelConfig = modelConfig;
         this.baseSha = facts.baseSha();
         this.headSha = facts.headSha();
         this.baselineStatus = facts.baselineStatus();

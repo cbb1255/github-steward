@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -52,6 +53,35 @@ public class TodoService {
     public List<Todo> list(long runId) {
         history.get(runId);
         return store.findAllByRunIdOrderByIdAsc(runId);
+    }
+
+    @Transactional
+    public Todo changeStatus(long runId, long id, String status) {
+        history.lockForTodo(runId);
+        Todo todo = require(runId, id);
+        if (status == null || !Set.of("OPEN", "DONE", "ARCHIVED").contains(status)
+                || ("ARCHIVED".equals(todo.getStatus()) && "DONE".equals(status))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TODO_STATUS", "请核对待办状态，已归档的项目应先恢复");
+        }
+        todo.setStatus(status);
+        return todo;
+    }
+
+    Todo require(long runId, long id) {
+        return store.findByRunIdAndId(runId, id).orElseThrow(() ->
+                new ApiException(HttpStatus.NOT_FOUND, "TODO_NOT_FOUND", "本报告中没有此待办"));
+    }
+
+    @Transactional
+    public Todo track(long runId, long id, String previousState, Long number, String state) {
+        history.lockForTodo(runId);
+        Todo todo = require(runId, id);
+        if (!java.util.Objects.equals(previousState, todo.getIssueState())
+                || (todo.getIssueNumber() != null && !todo.getIssueNumber().equals(number))) {
+            throw new ApiException(HttpStatus.CONFLICT, "ISSUE_CHANGED", "Issue 记录已改变，请刷新后再操作");
+        }
+        todo.track(number, state);
+        return todo;
     }
 
     private ApiException invalid() {

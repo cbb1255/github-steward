@@ -5,6 +5,10 @@ import com.githubsteward.analysis.AnalysisFacts;
 public interface ReportAgent {
     boolean available();
 
+    default String configuration() {
+        return available() ? getClass().getName() : "facts-only";
+    }
+
     String generate(AnalysisFacts facts, EvidenceRegistry evidence, ReportTools tools, String feedback);
 
     final class Failure extends RuntimeException {

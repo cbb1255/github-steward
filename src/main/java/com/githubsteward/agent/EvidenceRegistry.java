@@ -1,6 +1,7 @@
 package com.githubsteward.agent;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +12,11 @@ import com.githubsteward.agent.Report.Evidence;
 public final class EvidenceRegistry {
     private final Map<String, Evidence> evidence = new LinkedHashMap<>();
 
-    public synchronized Evidence record(String type, String url, String ref, String summary) {
+    public Evidence record(String type, String url, String ref, String summary) {
+        return record(type, url, ref, summary, false);
+    }
+
+    public synchronized Evidence record(String type, String url, String ref, String summary, boolean truncated) {
         URI uri = URI.create(url);
         if (!"https".equalsIgnoreCase(uri.getScheme()) || !"github.com".equalsIgnoreCase(uri.getHost())
                 || uri.getRawUserInfo() != null || (uri.getPort() != -1 && uri.getPort() != 443)) {
@@ -22,7 +27,7 @@ public final class EvidenceRegistry {
                 return item;
             }
         }
-        var item = new Evidence("E" + (evidence.size() + 1), type, url, ref, summary);
+        var item = new Evidence("E" + (evidence.size() + 1), type, url, ref, summary, Instant.now(), truncated);
         evidence.put(item.id(), item);
         return item;
     }

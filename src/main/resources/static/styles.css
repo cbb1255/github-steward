@@ -130,6 +130,33 @@ input::placeholder { color: #64728b; }
 .suggestion span { overflow-wrap: anywhere; }
 .suggestion .saved { margin-inline-start: auto; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .panel, .list-button, .feedback:not([hidden]) { animation: appear .21s ease both; }
+.topbar-inner { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+#profile, #username, #issue-dialog, #account-form { min-width: 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.actions label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.actions input { width: 18px; height: 18px; accent-color: var(--blue); }
+#account-form { display: grid; gap: 10px; max-width: 450px; }
+#more-history, #account-form, #account-message, .actions:not(#profile), #close-issue { margin-block: 10px; }
+.todo-actions { padding-left: 28px; }
+#issue-dialog { width: min(570px, 95%); padding: 22px; border-radius: 16px; border: 1px solid var(--line); color: var(--ink); }
+#issue-dialog::backdrop { background: rgb(25 38 61 / 38%); }
+#issue-dialog p, #issue-dialog label { margin-block: 12px; }
+#issue-body { white-space: pre-wrap; }
+#draft { font: inherit; width: 100%; border: 1px solid var(--line); border-radius: 9px; padding: 12px; resize: vertical; }
+#issue-dialog[open], #draft, .todo-actions, .report-section, .report-list li, .evidence-list li {
+  animation: appear .18s ease both;
+}
+@media (hover: hover) {
+  .button:hover:not(:disabled), .list-button:hover { transform: scale(1.015); }
+}
+@supports (transition-behavior: allow-discrete) {
+  #issue-dialog {
+    transition: opacity .16s, transform .16s;
+    opacity: 0; transform: translateY(4px);
+  }
+  #issue-dialog[open] { animation: none; opacity: 1; transform: translateY(0); }
+  @starting-style { #issue-dialog[open] { opacity: 0; transform: translateY(4px); } }
+}
 @keyframes appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @media (min-width: 800px) {
   .workspace { grid-template-columns: minmax(226px, 286px) minmax(0, 1fr); }
@@ -140,6 +167,8 @@ input::placeholder { color: #64728b; }
   #repository-workspace { gap: 12px; }
   .panel { padding: 16px; border-radius: 13px; }
   .analysis-form .button { width: 100%; }
+  .todo-actions { padding-left: 0; }
+  .actions { gap: 6px; }
   .history-list .list-button { align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {

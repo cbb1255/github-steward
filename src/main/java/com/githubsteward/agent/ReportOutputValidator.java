@@ -24,9 +24,6 @@ public class ReportOutputValidator {
             "```json[ \t]*\\R(.*)\\R```", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern MODEL_FACTS = Pattern.compile(
             "(?i)https?://|www\\.|\\b[a-f0-9]{40,64}\\b|[0-9]+\\s*(?:条提交|个提交|个文件|项测试|commits?\\b|files?\\b)");
-    private static final Pattern PACKAGE_OR_TEST_CLAIM = Pattern.compile(
-            "(?i)(安装包|下载包).{0,25}(包含|内置|通过|已验证)|测试.{0,14}(通过|已验证)|tests?\\s+passed");
-
     private final ObjectMapper mapper;
 
     public ReportOutputValidator(ObjectMapper mapper) {
@@ -58,15 +55,28 @@ public class ReportOutputValidator {
             throw new InvalidOutput("无发布基线时，confirmedChanges 和 suggestions 必须为空数组");
         }
         var changes = new ArrayList<ConfirmedChange>();
-        for (JsonNode item : confirmed) {
-            fields(item, Set.of("text", "evidenceIds"));
-            String text = text(item);
-            if (PACKAGE_OR_TEST_CLAIM.matcher(text).find()) {
-                throw new InvalidOutput("已确认项含下载包或测试结果断言，请把这些内容放入待确认事项");
-            }
-            changes.add(new ConfirmedChange(text, references(item, evidence, true)));
-        }
         var unknowns = new ArrayList<Unknown>();
+        for (JsonNode item : confirmed) {
+            fields(item, item.has("type") ? Set.of("type", "text", "evidenceIds") : Set.of("text", "evidenceIds"));
+            String text = text(item);
+            var ids = references(item, evidence, true);
+            var source = evidence.find(ids.getFirst()).orElseThrow();
+            String type = item.path("type").asText();
+            String observation = switch (type) {
+                case "PATCH" -> "本次比较的差异中包含所引代码行。";
+                case "SOURCE" -> "指定提交的源码中包含所引代码行。";
+                case "README" -> "目标提交的 README 中包含所引原文。";
+                default -> null;
+            };
+            // A quote can establish the presence of text, never a feature or a test verdict.
+            boolean supported = observation != null && ids.size() == 1 && source.type().equals(type)
+                    && source.summary().lines().anyMatch(line -> line.strip().equals(text));
+            if (supported) {
+                changes.add(new ConfirmedChange(observation, ids, type, text));
+            } else {
+                unknowns.add(new Unknown("需核实（" + String.join("、", ids) + "） " + text));
+            }
+        }
         for (JsonNode item : array(root.get("unknowns"))) {
             fields(item, Set.of("text"));
             unknowns.add(new Unknown(text(item)));

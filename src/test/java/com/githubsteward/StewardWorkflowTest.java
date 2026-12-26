@@ -192,7 +192,7 @@ class StewardWorkflowTest {
     void modelUsesOnlyThisRunsPinnedSources() throws Exception {
         long id = registerProject();
         long other = resultId(register("{\"input\":\"test/other\"}").andExpect(status().isOk()));
-        String readme = "目标源码提供小组件。普通操作说明是运行 npm start。";
+        String readme = "目标源码提供小组件。\n普通操作说明是运行 npm start。";
         when(github.readReadme(PROJECT, HEAD))
                 .thenReturn(Optional.of(new ReadmeDocument(readme, URL + "/blob/" + HEAD + "/README.md")));
         when(agent.available()).thenReturn(true);
@@ -203,9 +203,9 @@ class StewardWorkflowTest {
             assertThat(source.text()).isEqualTo(readme);
             assertThat(notes.text()).contains("beta");
             return """
-                    {"confirmedChanges":[{"text":"目标源码提供小组件，旧版发布说明未包含该功能",
-                    "evidenceIds":["%s","%s"]}],"unknowns":[{"text":"安装包需实机核对"}],"suggestions":[]}
-                    """.formatted(source.evidenceId(), notes.evidenceId());
+                    {"confirmedChanges":[{"type":"README","text":"目标源码提供小组件。",
+                    "evidenceIds":["%s"]}],"unknowns":[{"text":"安装包需实机核对"}],"suggestions":[]}
+                    """.formatted(source.evidenceId());
         });
         analyze(id, "{}").andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.report.confirmedChanges[1].evidenceIds[0]").value("E3"))
@@ -282,6 +282,121 @@ class StewardWorkflowTest {
                 .content("{\"suggestionIds\":[\"s2\",\"other\"]}")).andExpect(status().isBadRequest());
         mvc.perform(get(path)).andExpect(jsonPath("$.length()").value(1));
         assertThat(todos.count()).isOne();
+    }
+
+    @Test
+    void identicalSkipsGenerationAndPersistsOnlyTheComparison() throws Exception {
+        long id = registerProject();
+        when(github.resolveCommit(PROJECT, "refs/heads/master")).thenReturn(BASE);
+        when(github.compareCommits(PROJECT, BASE, BASE)).thenReturn(comparison("identical", true, List.of()));
+        when(agent.available()).thenReturn(true);
+        when(agent.generate(any(), any(), any(), any())).thenReturn("""
+                {"confirmedChanges":[{"text":"新增导出功能","evidenceIds":["E1"]}],"unknowns":[],"suggestions":[]}
+                """);
+        long runId = resultId(analyze(id, "{}").andExpect(jsonPath("$.report.confirmedChanges.length()").value(1)));
+        mvc.perform(get("/api/analyses/{id}", runId)).andExpect(jsonPath("$.report.confirmedChanges.length()").value(1))
+                .andExpect(jsonPath("$.report.confirmedChanges[0].text").value("基线与目标提交相同，没有差异。"));
+        verify(agent, never()).generate(any(), any(), any(), any());
+    }
+
+    @Test
+    void insufficientEvidenceStaysUnverifiedAndPreservesTheSource() throws Exception {
+        var tag = new GitHubRelease("v2-beta", false, true, BETA.publishedAt(), BETA.url(),
+                "一".repeat(500) + "候选原文" + "二".repeat(6000));
+        when(github.listReleases(PROJECT)).thenReturn(List.of(tag));
+        when(agent.available()).thenReturn(true);
+        when(agent.generate(any(), any(), any(), any())).thenAnswer(call -> {
+            ReportTools tools = call.getArgument(2);
+            var notes = tools.readReleaseNotes();
+            return """
+                    {"confirmedChanges":[{"text":"新增导出功能","evidenceIds":["%s"]},
+                    {"text":"所有用例均执行成功","evidenceIds":["E1"]}],"unknowns":[],"suggestions":[]}
+                    """.formatted(notes.evidenceId());
+        });
+        long id = registerProject();
+        long run = resultId(analyze(id, "{}").andExpect(jsonPath("$.report.confirmedChanges.length()").value(1))
+                .andExpect(jsonPath("$.report.unknowns.length()").value(3)));
+        when(github.listReleases(PROJECT)).thenReturn(List.of(BETA));
+        var detail = json.readTree(mvc.perform(get("/api/analyses/{id}", run))
+                .andExpect(jsonPath("$.report.confirmedChanges.length()").value(1))
+                .andExpect(jsonPath("$.report.evidence[2].truncated").value(true))
+                .andExpect(jsonPath("$.report.evidence[2].capturedAt").isNotEmpty())
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(detail.at("/report/evidence/2/summary").asText()).contains("候选原文");
+    }
+
+    @Test
+    void releaseAndAnalysisCheckIdentityAndRefreshCurrentBranchOnly() throws Exception {
+        long id = registerProject();
+        long first = resultId(analyze(id, "{}"));
+        when(github.getRepository(PROJECT)).thenReturn(new GitHubRepository(41, "test/project", "trunk"));
+        when(github.resolveCommit(PROJECT, "refs/heads/trunk")).thenReturn(HEAD);
+        analyze(id, "{}").andExpect(jsonPath("$.defaultBranch").value("trunk"));
+        mvc.perform(get("/api/repositories")).andExpect(jsonPath("$[0].defaultBranch").value("trunk"));
+        when(github.getRepository(PROJECT)).thenReturn(new GitHubRepository(999, "test/project", "main"));
+        mvc.perform(get("/api/repositories/{id}/releases", id)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPOSITORY_CHANGED"));
+        analyze(id, "{}").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPOSITORY_CHANGED"));
+        mvc.perform(get("/api/analyses/{id}", first)).andExpect(jsonPath("$.defaultBranch").value("master"));
+        verify(github, times(2)).listReleases(PROJECT);
+    }
+
+    @Test
+    void repeatedToolReadsReuseSnapshotsAcrossModelRetries() throws Exception {
+        when(github.readReadme(PROJECT, HEAD))
+                .thenReturn(Optional.of(new ReadmeDocument("原文", URL + "/blob/" + HEAD + "/README.md")));
+        when(agent.available()).thenReturn(true);
+        when(agent.generate(any(), any(), any(), any())).thenAnswer(call -> {
+            ReportTools tools = call.getArgument(2);
+            if (call.getArgument(3) == null) {
+                for (int i = 0; i < 4; i++) {
+                    assertThat(tools.readReadme().text()).isEqualTo("原文");
+                }
+                return "invalid";
+            }
+            assertThat(tools.readReleaseNotes().text()).contains("beta");
+            return EMPTY_MODEL_REPORT;
+        });
+        analyze(registerProject(), "{}").andExpect(jsonPath("$.status").value("COMPLETED"));
+        verify(github).readReadme(PROJECT, HEAD);
+    }
+
+    @Test
+    void pinnedVersionPairRecordsRiskSignalsWithoutInferringTests() throws Exception {
+        long id = registerProject();
+        when(github.resolveCommit(PROJECT, "refs/tags/v2-beta")).thenReturn(HEAD);
+        var files = List.of(new GitHubChangedFile("db/migration/V1.sql", "modified", 5, 4),
+                new GitHubChangedFile("auth/login.java", "modified", 2, 3),
+                new GitHubChangedFile("pom.xml", "modified", 1, 1));
+        when(github.compareCommits(PROJECT, BASE, HEAD)).thenReturn(comparison("ahead", true, files));
+        when(github.readActions(PROJECT, HEAD)).thenReturn(List.of(
+                new GitHubClient.WorkflowRun("verify", "completed", "failure", URL + "/actions/runs/88")));
+        var detail = json.readTree(analyze(id, "{\"baselineTag\":\"v1\",\"targetTag\":\"v2-beta\"}")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.report.targetTag").value("v2-beta"))
+                .andExpect(jsonPath("$.report.evidence[2].type").value("ACTIONS"))
+                .andExpect(jsonPath("$.report.confirmedChanges.length()").value(1))
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(detail.at("/report/risks").toString()).contains("Actions", "数据库", "权限", "依赖");
+        verify(github, never()).resolveCommit(PROJECT, "refs/heads/master");
+        analyze(id, "{\"targetTag\":\"v3\"}").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TARGET_NOT_RELEASED"));
+    }
+
+    @Test
+    void typedQuotesRequireAnExactMatchingCurrentSource() throws Exception {
+        when(agent.available()).thenReturn(true);
+        when(agent.generate(any(), any(), any(), any())).thenAnswer(call -> {
+            ReportTools tools = call.getArgument(2);
+            var notes = tools.readReleaseNotes();
+            return """
+                    {"confirmedChanges":[{"type":"README","text":"旧版 beta 未包含小组件","evidenceIds":["%s"]},
+                    {"type":"ACTIONS","text":"所有用例均执行成功","evidenceIds":["E1"]}],
+                    "unknowns":[],"suggestions":[]}
+                    """.formatted(notes.evidenceId());
+        });
+        analyze(registerProject(), "{}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.report.confirmedChanges.length()").value(1))
+                .andExpect(jsonPath("$.report.unknowns.length()").value(3));
     }
 
     private long registerProject() throws Exception {

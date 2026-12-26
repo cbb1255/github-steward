@@ -47,12 +47,20 @@ public class ReleaseAnalysisService {
     }
 
     public RequestedRun generateReport(long repositoryId, String baselineTag) {
+        return generateReport(repositoryId, baselineTag, null);
+    }
+
+    public RequestedRun generateReport(long repositoryId, String baselineTag, String targetTag) {
+        return generateReport(repositoryId, baselineTag, targetTag, false);
+    }
+
+    public RequestedRun generateReport(long repositoryId, String baselineTag, String targetTag, boolean reuse) {
         var repository = repositories.require(repositoryId);
         var progress = new AnalysisFactsService.Progress(repository.getDefaultBranch());
         long deadline = System.nanoTime() + timeout.toNanos();
         AnalysisFactsService.CollectedFacts collected;
         try {
-            collected = before(deadline, () -> collector.collectFacts(repository, baselineTag, progress));
+            collected = before(deadline, () -> collector.collectFacts(repository, baselineTag, targetTag, progress));
         } catch (GitHubException error) {
             return fail(repositoryId, progress.snapshot(), error.code(), error.getMessage(),
                     error.httpStatus(), error.retryAfterSeconds());
@@ -63,6 +71,11 @@ public class ReleaseAnalysisService {
         }
 
         var facts = collected.facts();
+        String modelConfig = agent.configuration();
+        if (reuse && (facts.comparison() == null || facts.comparison().interruptedReason() == null)) {
+            var previous = history.reusable(repositoryId, facts, targetTag, modelConfig);
+            if (previous.isPresent()) return new RequestedRun(previous.get(), 200, null, true);
+        }
         var evidence = new EvidenceRegistry();
         try {
             AnalysisReports.registerFacts(collected.coordinates(), facts, evidence);
@@ -71,8 +84,24 @@ public class ReleaseAnalysisService {
         }
 
         var tools = new ReportTools(github, collected.coordinates(), facts, evidence);
-        ModelResult modelResult = generateContent(deadline, facts, evidence, tools);
-        var report = AnalysisReports.compose(facts, evidence, tools, modelResult.content());
+        ModelResult modelResult;
+        if (AnalysisReports.identical(facts)) {
+            modelResult = new ModelResult(new ValidatedContent(java.util.List.of(), java.util.List.of(),
+                    java.util.List.of()), null, null);
+        } else if (facts.comparison() != null && facts.comparison().interruptedReason() != null) {
+            modelResult = new ModelResult(null, "GITHUB_RATE_LIMITED", facts.comparison().interruptedReason());
+        } else {
+            try {
+                before(deadline, () -> {
+                    tools.captureActions();
+                    return null;
+                });
+                modelResult = generateContent(deadline, facts, evidence, tools);
+            } catch (AnalysisTimeout error) {
+                modelResult = new ModelResult(null, "ANALYSIS_TIMEOUT", "读取工作流超时，已保留事实摘要");
+            }
+        }
+        var report = AnalysisReports.compose(facts, evidence, tools, modelResult.content(), targetTag, modelConfig);
         Status status = modelResult.content() == null
                 ? Status.FACTS_ONLY
                 : facts.baseline() == null ? Status.NO_BASELINE : Status.COMPLETED;
@@ -89,6 +118,7 @@ public class ReleaseAnalysisService {
                 String feedback = null;
                 for (int attempt = 0; attempt < 2; attempt++) {
                     try {
+                        if (attempt > 0) tools.retry();
                         var content = validator.validate(agent.generate(facts, evidence, tools, feedback), evidence, facts);
                         return new ModelResult(content, null, null);
                     } catch (ReportOutputValidator.InvalidOutput error) {
@@ -142,7 +172,10 @@ public class ReleaseAnalysisService {
         executor.shutdownNow();
     }
 
-    public record RequestedRun(RunDetail detail, int httpStatus, Integer retryAfterSeconds) {
+    public record RequestedRun(RunDetail detail, int httpStatus, Integer retryAfterSeconds, boolean reused) {
+        public RequestedRun(RunDetail detail, int httpStatus, Integer retryAfterSeconds) {
+            this(detail, httpStatus, retryAfterSeconds, false);
+        }
     }
 
     private record ModelResult(ValidatedContent content, String code, String message) {

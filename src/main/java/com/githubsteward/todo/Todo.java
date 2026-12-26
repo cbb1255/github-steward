@@ -18,6 +18,9 @@ public class Todo {
     private String suggestionId;
     private String text;
     private Instant createdAt;
+    private String status = "OPEN";
+    private Long issueNumber;
+    private String issueState;
 
     protected Todo() {
     }
@@ -33,4 +36,14 @@ public class Todo {
     public String getSuggestionId() { return suggestionId; }
     public String getText() { return text; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getStatus() { return status; }
+    public Long getIssueNumber() { return issueNumber; }
+    public String getIssueState() { return issueState; }
+
+    void setStatus(String status) { this.status = status; }
+
+    void track(Long number, String state) {
+        this.issueNumber = number;
+        this.issueState = state;
+    }
 }

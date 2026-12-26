@@ -2,6 +2,7 @@ package com.githubsteward.analysis;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import com.githubsteward.agent.EvidenceRegistry;
 import com.githubsteward.agent.Report;
@@ -23,10 +24,11 @@ final class AnalysisReports {
                     comparisonText(facts));
         }
         String targetUrl = "https://github.com/" + repo.owner() + "/" + repo.repo() + "/commit/" + facts.headSha();
-        evidence.record("TARGET_COMMIT", targetUrl, facts.headSha(), "从 GitHub 解析的默认分支目标提交");
+        evidence.record("TARGET_COMMIT", targetUrl, facts.headSha(), "从 GitHub 解析的固定目标提交");
     }
 
-    static Report compose(AnalysisFacts facts, EvidenceRegistry evidence, ReportTools tools, ValidatedContent content) {
+    static Report compose(AnalysisFacts facts, EvidenceRegistry evidence, ReportTools tools, ValidatedContent content,
+                          String targetTag, String modelConfig) {
         var unknowns = new ArrayList<Unknown>();
         if (facts.baseline() == null) {
             unknowns.add(new Unknown("暂无发布基线，当前记录只能用于准备首次发布。"));
@@ -41,18 +43,35 @@ final class AnalysisReports {
         }
         if (content != null) {
             unknowns.addAll(content.unknowns());
-            if (!hasDivergence(facts)) {
+            if (facts.comparison() != null && "ahead".equals(facts.comparison().status()) && !identical(facts)) {
                 confirmed.addAll(content.confirmedChanges());
             }
         }
 
         var tasks = suggestions(facts, evidence, content);
-        return new Report(List.copyOf(confirmed), List.copyOf(unknowns), tasks, evidence.snapshot(), tools.trace());
+        var risks = new ArrayList<>(tools.warnings());
+        if (!identical(facts) && facts.comparison() != null && facts.comparison().files() != null) {
+            var paths = facts.comparison().files().stream().map(file -> file.path().toLowerCase(Locale.ROOT)).toList();
+            if (paths.stream().anyMatch(path -> path.contains("migration") || path.endsWith(".sql")
+                    || path.contains("schema."))) {
+                risks.add("涉及数据库结构或迁移脚本，发布前核对备份、迁移与回滚。");
+            }
+            if (paths.stream().anyMatch(path -> path.contains("auth") || path.contains("login")
+                    || path.contains("security") || path.contains("permission"))) {
+                risks.add("涉及身份或权限文件，复核登录、退出与账号隔离。");
+            }
+            if (paths.stream().anyMatch(path -> path.matches(".*(pom\\.xml|package(-lock)?\\.json|.*\\.lock|"
+                    + "requirements.*\\.txt|pyproject\\.toml|build\\.gradle(\\.kts)?|go\\.mod|go\\.sum)$"))) {
+                risks.add("依赖清单有变动，核对兼容性及构建结果。");
+            }
+        }
+        return new Report(List.copyOf(confirmed), List.copyOf(unknowns), tasks, evidence.snapshot(), tools.trace(),
+                targetTag, List.copyOf(risks), modelConfig, tools.usage(), tools.modelCommits(), tools.modelFiles());
     }
 
     private static void appendComparisonNotes(AnalysisFacts facts, List<Unknown> unknowns) {
         if (hasDivergence(facts)) {
-            unknowns.add(new Unknown("请先确认发布基线与默认分支的提交关系，再决定发布范围。"));
+            unknowns.add(new Unknown("请先确认发布基线与目标版本的提交关系，再决定发布范围。"));
         }
         var coverage = facts.coverage();
         if (coverage.commits() != CompareCoverage.Coverage.COMPLETE
@@ -66,14 +85,22 @@ final class AnalysisReports {
         if (facts.baseline() == null) {
             return List.of(new Suggestion("s1", "确认首次发布的版本号和发布清单", List.of(id)));
         }
+        if (identical(facts)) {
+            return List.of(new Suggestion("s1", "核对基线与目标是否选择正确", List.of(id)));
+        }
         if (hasDivergence(facts)) {
-            return List.of(new Suggestion("s1", "检查基线 tag 与目标分支的提交关系", List.of(id)));
+            return List.of(new Suggestion("s1", "检查基线 tag 与目标版本的提交关系", List.of(id)));
         }
         if (content != null && !content.suggestions().isEmpty()) {
             return content.suggestions();
         }
         return List.of(new Suggestion("s1", "核对候选发布包的功能和测试结果", List.of(id)),
                 new Suggestion("s2", "核对发布说明与本次比较记录", List.of(id)));
+    }
+
+    static boolean identical(AnalysisFacts facts) {
+        return facts.comparison() != null && ("identical".equals(facts.comparison().status())
+                || facts.headSha().equals(facts.baseSha()));
     }
 
     private static boolean hasDivergence(AnalysisFacts facts) {
@@ -86,10 +113,10 @@ final class AnalysisReports {
 
     private static String comparisonText(AnalysisFacts facts) {
         var compare = facts.comparison();
+        if (identical(facts)) return "基线与目标提交相同，没有差异。";
         return switch (compare.status()) {
-            case "identical" -> "基线与目标提交相同，没有差异。";
-            case "behind" -> "目标分支落后于发布基线 " + compare.behindBy() + " 条提交。";
-            case "diverged" -> "目标分支与发布基线已分叉，领先 " + compare.aheadBy() + " 条、落后 "
+            case "behind" -> "目标版本落后于发布基线 " + compare.behindBy() + " 条提交。";
+            case "diverged" -> "目标版本与发布基线已分叉，领先 " + compare.aheadBy() + " 条、落后 "
                     + compare.behindBy() + " 条提交。";
             default -> "GitHub 显示目标提交领先基线 " + compare.aheadBy() + " 条提交。";
         };

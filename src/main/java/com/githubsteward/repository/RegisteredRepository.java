@@ -15,6 +15,7 @@ public class RegisteredRepository {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private long githubRepoId;
+    private long ownerId;
     private String fullName;
     private String defaultBranch;
     private Instant createdAt;
@@ -22,6 +23,7 @@ public class RegisteredRepository {
     protected RegisteredRepository() {
     }
 
+    long ownerId() { return ownerId; }
     public Long getId() { return id; }
     public long getGithubRepoId() { return githubRepoId; }
     public String getFullName() { return fullName; }

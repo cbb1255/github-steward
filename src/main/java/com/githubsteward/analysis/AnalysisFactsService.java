@@ -27,16 +27,18 @@ public class AnalysisFactsService {
         this.planner = planner;
     }
 
-    CollectedFacts collectFacts(RegisteredRepository repository, String baselineTag, Progress progress) {
-        var metadata = client.getRepository(repositories.coordinates(repository));
-        if (metadata.id() != repository.getGithubRepoId()) {
-            throw new ApiException(HttpStatus.CONFLICT, "REPOSITORY_CHANGED", "仓库地址已指向另一仓库，请重新登记");
-        }
+    CollectedFacts collectFacts(RegisteredRepository repository, String baselineTag, String targetTag,
+                                Progress progress) {
+        var metadata = repositories.verify(repository);
         var coordinates = RepositoryInputParser.parse(metadata.fullName());
         progress.setBranch(metadata.defaultBranch());
-        var baseline = releases.selectBaseline(releases.published(coordinates), baselineTag);
+        var published = releases.published(coordinates);
+        var baseline = releases.selectBaseline(published, baselineTag);
+        if (targetTag != null && published.stream().noneMatch(item -> item.tagName().equals(targetTag))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "TARGET_NOT_RELEASED", "指定目标不在可选发布中");
+        }
         progress.select(baseline.orElse(null));
-        planner.pinRefs(coordinates, progress);
+        planner.pinRefs(coordinates, targetTag, progress);
         var pinned = progress.snapshot();
         if (pinned.baseline() != null) {
             progress.compare(client.compareCommits(coordinates, pinned.baseSha(), pinned.headSha()));
